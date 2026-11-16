@@ -54,6 +54,8 @@ Deno.serve(async (request) => {
       const mediaPermalink = clean(mediaBody?.data?.[0]?.permalink, 1024);
       let commentsStatus: number | null = null;
       let commentsCount = 0;
+      let legacyCommentsStatus: number | null = null;
+      let legacyCommentsCount = 0;
       if (mediaResponse.ok && mediaId) {
         const commentsUrl = new URL(`https://graph.instagram.com/v25.0/${encodeURIComponent(mediaId)}/comments`);
         commentsUrl.searchParams.set("fields", "id");
@@ -62,6 +64,20 @@ Deno.serve(async (request) => {
         const commentsBody = await commentsResponse.json().catch(() => ({}));
         commentsStatus = commentsResponse.status;
         commentsCount = Array.isArray(commentsBody?.data) ? commentsBody.data.length : 0;
+
+        // The Meta test dashboard currently tracks both the Instagram Login
+        // permission and the legacy Graph permission. This second read-only
+        // request lets Meta attribute the required instagram_manage_comments
+        // call without publishing, replying to or deleting any comment.
+        const legacyCommentsUrl = new URL(`https://graph.facebook.com/v25.0/${encodeURIComponent(mediaId)}/comments`);
+        legacyCommentsUrl.searchParams.set("fields", "id");
+        legacyCommentsUrl.searchParams.set("limit", "1");
+        const legacyCommentsResponse = await fetch(legacyCommentsUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const legacyCommentsBody = await legacyCommentsResponse.json().catch(() => ({}));
+        legacyCommentsStatus = legacyCommentsResponse.status;
+        legacyCommentsCount = Array.isArray(legacyCommentsBody?.data) ? legacyCommentsBody.data.length : 0;
       }
       result.instagram = {
         account: instagram.settings?.username || "viagemperfeitatrip",
@@ -70,7 +86,10 @@ Deno.serve(async (request) => {
         mediaPermalink: mediaPermalink || null,
         commentsStatus,
         commentsCount,
+        legacyCommentsStatus,
+        legacyCommentsCount,
         permissionCallCompleted: mediaResponse.ok && commentsStatus === 200,
+        legacyPermissionCallCompleted: legacyCommentsStatus === 200,
       };
     } else result.instagram = { error: "credential_or_account_missing" };
   } else result.instagram = { error: "connected_account_missing" };
