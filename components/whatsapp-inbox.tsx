@@ -104,7 +104,6 @@ export function WhatsAppInbox() {
     [notes, setNotes] = useState<LeadNote[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null),
     [query, setQuery] = useState(""),
-    [channelFilter, setChannelFilter] = useState("todos"),
     [statusFilter, setStatusFilter] = useState("todos"),
     [draft, setDraft] = useState(""),
     [noteDraft, setNoteDraft] = useState(""),
@@ -331,15 +330,14 @@ export function WhatsAppInbox() {
         (item) =>
           `${item.lead?.name || ""} ${item.lead?.phone || ""} ${channelLabels[item.channel]}`
             .toLowerCase()
-            .includes(query.toLowerCase()) &&
-          (channelFilter === "todos" || item.channel === channelFilter) &&
+            .includes(query.trim().toLowerCase()) &&
           (statusFilter === "todos" ||
             (statusFilter === "nao_lidas" && item.unread_count > 0) ||
             (statusFilter === "humano" && item.control_mode === "humano") ||
             (statusFilter === "ia" && item.control_mode === "ia") ||
             item.status === statusFilter),
       ),
-    [conversations, query, channelFilter, statusFilter],
+    [conversations, query, statusFilter],
   );
   const stats = useMemo(
     () => ({
@@ -466,7 +464,7 @@ export function WhatsAppInbox() {
     await loadNotes(selected.lead.id);
   }
   return (
-    <section className="wa-inbox" aria-label="Caixa de entrada omnichannel">
+    <section className="wa-inbox wa-channel-inbox" aria-label="Caixa de entrada omnichannel">
       <aside className="wa-list">
         <header>
           <div>
@@ -517,16 +515,6 @@ export function WhatsAppInbox() {
         <div className="wa-actions">
           <Filter />
           <select
-            aria-label="Filtrar canal"
-            value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value)}
-          >
-            <option value="todos">Todos os canais</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Messenger</option>
-          </select>
-          <select
             aria-label="Filtrar situação"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -543,14 +531,29 @@ export function WhatsAppInbox() {
             {notice}
           </div>
         ) : null}
-        <div className="wa-conversation-list">
+        <div className="wa-channel-grid">
+          {(["whatsapp", "instagram", "facebook"] as const).map((channel) => {
+            const items = filtered.filter((item) => item.channel === channel);
+            const unread = conversations.reduce(
+              (sum, item) => sum + (item.channel === channel ? item.unread_count : 0),
+              0,
+            );
+            const title = channel === "facebook" ? "Facebook / Messenger" : channelLabels[channel];
+            return (
+              <section className="wa-channel-card" key={channel} aria-label={title}>
+                <header><h3>{title}</h3><span>{unread} não lidas</span></header>
+                <div className="wa-conversation-list" tabIndex={0} role="region" aria-label={`Conversas do ${title}`}>
           {loading ? (
             <p>Carregando…</p>
-          ) : filtered.length ? (
-            filtered.map((item) => (
+          ) : items.length ? (
+            items.map((item) => (
               <button
                 className={item.id === selectedId ? "active" : ""}
-                onClick={() => setSelectedId(item.id)}
+                aria-pressed={item.id === selectedId}
+                onClick={() => {
+                  setSelectedId(item.id);
+                  document.getElementById("wa-selected-thread")?.focus();
+                }}
                 key={item.id}
               >
                 <span className="wa-avatar">
@@ -566,7 +569,6 @@ export function WhatsAppInbox() {
                       : ""}
                   </strong>
                   <small>
-                    {channelLabels[item.channel]} ·{" "}
                     {labels[item.status] || item.status} ·{" "}
                     {when(item.last_message_at)}
                   </small>
@@ -577,9 +579,13 @@ export function WhatsAppInbox() {
           ) : (
             <p>Nenhuma conversa encontrada.</p>
           )}
+                </div>
+              </section>
+            );
+          })}
         </div>
       </aside>
-      <main className="wa-thread">
+      <main className="wa-thread" id="wa-selected-thread" tabIndex={-1} aria-label="Conversa selecionada">
         {selected ? (
           <>
             <header>
